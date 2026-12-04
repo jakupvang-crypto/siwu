@@ -13,8 +13,8 @@ npm run build    # outputs dist/index.html: one self-contained file with JS, CSS
 A prebuilt copy is in `standalone/dashboard.html`. Open it in a browser; it needs no network or server.
 
 ## Features
-- **Top bar**: tabs (Overview / Pipeline / Neural Map / Logs / Settings), a `LIVE • ACTIVE` pill, search (`/` to focus), `HEATMAP | 3D GRAPH` toggle, a live clock, and `SIMULATE PROGRESS`.
-- **Flow graph**: glowing bezier streams run from every queued task into the `MASTERMIND` core, then branch to a rotating 3D constellation of category nodes. Light pulses travel along the streams.
+- **Top bar** (two rows): BACK, tabs, a `LIVE • ACTIVE` pill and the clock; then `<GO>`, the `HEAT MAP | 3D GRAPH` toggle, the task count, search (`/` to focus), `REPLAY` and `SIMULATE PROGRESS`.
+- **Flow graph**: a dense queue of task tickers and status codes. Glowing streams fan from every row into a single MASTERMIND core orb, then split into fiber bundles that run into 3D dot clusters, one per category. Drag to turn the clusters, scroll to zoom, and click a cluster or badge to inspect it.
   - Hover or click a task to highlight its route.
   - Click the hub or a category node to open the inspector.
   - Hover a category node to stop the rotation.

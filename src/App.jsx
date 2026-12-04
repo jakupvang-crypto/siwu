@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, BarChart3, ChevronRight, Code2, Cpu, CornerDownLeft, Crosshair, FlaskConical,
+  Activity, BarChart3, ChevronRight, Code2, CornerDownLeft, FlaskConical,
   Gauge, Grid3x3, Hexagon, Microscope, Orbit, Palette, Pause, Play, RotateCcw, Rocket, Search,
   Terminal, X, Zap,
 } from 'lucide-react';
@@ -23,12 +23,12 @@ const hexToRgb = (hex) => {
 };
 
 const CATS = [
-  { id: 'RESEARCH', color: '#06B6D4', icon: Microscope },
-  { id: 'DESIGN', color: '#8B5CF6', icon: Palette },
-  { id: 'DEVELOPMENT', color: '#F59E0B', icon: Code2 },
-  { id: 'TESTING', color: '#EF4444', icon: FlaskConical },
-  { id: 'DEPLOYMENT', color: '#10B981', icon: Rocket },
-  { id: 'ANALYTICS', color: '#84CC16', icon: BarChart3 },
+  { id: 'RESEARCH', code: 'RSCH', color: '#06B6D4', icon: Microscope },
+  { id: 'DESIGN', code: 'DSGN', color: '#8B5CF6', icon: Palette },
+  { id: 'DEVELOPMENT', code: 'DEVL', color: '#F59E0B', icon: Code2 },
+  { id: 'TESTING', code: 'TEST', color: '#EF4444', icon: FlaskConical },
+  { id: 'DEPLOYMENT', code: 'DPLY', color: '#10B981', icon: Rocket },
+  { id: 'ANALYTICS', code: 'ANLT', color: '#84CC16', icon: BarChart3 },
 ].map((c) => ({ ...c, rgb: hexToRgb(c.color) }));
 const CAT = Object.fromEntries(CATS.map((c, i) => [c.id, { ...c, index: i }]));
 
@@ -61,28 +61,34 @@ const fmtTime = (ms) => {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 };
 const taskId = (n) => `TASK-${pad(n)}`;
+const makeTicker = (title) => {
+  const words = title.toUpperCase().replace(/[^A-Z0-9 ]/g, '').split(/\s+/).filter(Boolean);
+  const t = words.length > 1 ? words.slice(0, 4).map((w) => w[0]).join('') + (words[0][1] || '') : (words[0] || 'NEW').replace(/[AEIOU]/g, '');
+  return (t + 'XXXX').slice(0, 4);
+};
 
 const SEED_TASKS = [
-  ['Market landscape scan', 'RESEARCH', '8-K', 'DONE', 100],
-  ['Competitor filings parse', 'RESEARCH', '10-Q', 'DONE', 100],
-  ['User interview synthesis', 'RESEARCH', 'RFC', 'IN-PROG', 72],
-  ['Design token system', 'DESIGN', 'SPEC', 'DONE', 100],
-  ['Command palette UX', 'DESIGN', 'FIG', 'IN-PROG', 46],
-  ['Agent orchestration core', 'DEVELOPMENT', 'PR', 'IN-PROG', 63],
-  ['Vector memory store', 'DEVELOPMENT', 'PR', 'IN-PROG', 38],
-  ['Streaming ingest pipeline', 'DEVELOPMENT', 'ETL', 'QUEUE', 12],
-  ['E2E regression suite', 'TESTING', 'QA', 'IN-PROG', 21],
-  ['Load test 10k agents', 'TESTING', 'QA', 'QUEUE', 0],
-  ['Canary rollout us-east', 'DEPLOYMENT', 'OPS', 'QUEUE', 0],
-  ['Edge cache warmup', 'DEPLOYMENT', 'OPS', 'HOLD', 5],
-  ['KPI telemetry model', 'ANALYTICS', '10-K', 'IN-PROG', 55],
-  ['Cohort retention report', 'ANALYTICS', '8-K', 'DONE', 100],
-  ['Anomaly detection tuning', 'ANALYTICS', 'ML', 'QUEUE', 0],
+  ['Market landscape scan', 'RESEARCH', '8-K', 'DONE', 100, 'MKTS'],
+  ['Competitor filings parse', 'RESEARCH', '10-Q', 'DONE', 100, 'CMPF'],
+  ['User interview synthesis', 'RESEARCH', 'RFC', 'IN-PROG', 72, 'UXIN'],
+  ['Design token system', 'DESIGN', 'SPEC', 'DONE', 100, 'DTKN'],
+  ['Command palette UX', 'DESIGN', 'FIG', 'IN-PROG', 46, 'CMDP'],
+  ['Agent orchestration core', 'DEVELOPMENT', 'PR', 'IN-PROG', 63, 'ORCH'],
+  ['Vector memory store', 'DEVELOPMENT', 'PR', 'IN-PROG', 38, 'VMEM'],
+  ['Streaming ingest pipeline', 'DEVELOPMENT', 'ETL', 'QUEUE', 12, 'SING'],
+  ['E2E regression suite', 'TESTING', 'QA', 'IN-PROG', 21, 'E2ER'],
+  ['Load test 10k agents', 'TESTING', 'QA', 'QUEUE', 0, 'LD10'],
+  ['Canary rollout us-east', 'DEPLOYMENT', 'OPS', 'QUEUE', 0, 'CNRY'],
+  ['Edge cache warmup', 'DEPLOYMENT', 'OPS', 'HOLD', 5, 'EDGE'],
+  ['KPI telemetry model', 'ANALYTICS', '10-K', 'IN-PROG', 55, 'KPIT'],
+  ['Cohort retention report', 'ANALYTICS', '8-K', 'DONE', 100, 'COHR'],
+  ['Anomaly detection tuning', 'ANALYTICS', 'ML', 'QUEUE', 0, 'ANOM'],
 ];
 
 const makeSeedTasks = () =>
-  SEED_TASKS.map(([title, cat, code, status, progress], i) => ({
+  SEED_TASKS.map(([title, cat, code, status, progress, ticker], i) => ({
     id: taskId(i + 1),
+    ticker,
     title,
     cat,
     code,
@@ -219,105 +225,112 @@ function Clock() {
     const id = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
   }, []);
-  const d = new Date(now);
+  const tz = useMemo(() => {
+    try {
+      return new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName')?.value || 'LCL';
+    } catch {
+      return 'LCL';
+    }
+  }, []);
   return (
-    <div className="flex flex-col items-end leading-none">
-      <span className="text-[15px] text-amber-400 tracking-widest" style={{ textShadow: `0 0 10px ${AMBER}88` }}>
-        {fmtTime(now)}
-      </span>
-      <span className="text-[8px] text-neutral-500 tracking-[0.2em] mt-1">
-        {d.toISOString().slice(0, 10)} • UTC{d.getTimezoneOffset() <= 0 ? '+' : '-'}
-        {pad(Math.abs(d.getTimezoneOffset() / 60))}
-      </span>
-    </div>
+    <span className="text-[14px] font-bold tracking-wider text-amber-400" style={{ textShadow: `0 0 10px ${AMBER}88` }}>
+      {fmtTime(now)} <span className="text-amber-500/80">{tz}</span>
+    </span>
   );
 }
 
-/* ───────────────────────────── top bar ───────────────────────────── */
+/* ───────────────────────────── top bar (two-row terminal chrome) ───────────────────────────── */
 
-function TopBar({ tab, setTab, view, setView, search, setSearch, searchRef, onSimulate, bursting }) {
+function TopBar({ tab, setTab, onBack, canBack, view, setView, search, setSearch, searchRef, onSimulate, onReplay, bursting, taskCount }) {
   return (
-    <header className="h-12 shrink-0 flex items-stretch border-b border-[#262626] bg-[#050505]/90 relative z-20">
-      <div className="flex items-center gap-2 px-3 border-r border-[#262626]">
-        <Hexagon size={16} className="text-amber-500" style={{ filter: `drop-shadow(0 0 4px ${AMBER})` }} />
-        <div className="leading-none">
-          <div className="text-[11px] font-bold tracking-[0.25em] text-neutral-100">MISSION//CTRL</div>
-          <div className="text-[8px] text-neutral-500 tracking-[0.2em] mt-0.5">AI COMMAND TERMINAL v4.2</div>
-        </div>
-      </div>
-
-      <nav className="flex items-stretch">
-        {TABS.map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`relative px-2.5 text-[10px] tracking-[0.18em] transition-colors cursor-pointer ${
-              tab === t ? 'text-amber-400' : 'text-neutral-500 hover:text-neutral-200'
-            }`}
-          >
-            {t}
-            {tab === t && (
-              <span
-                className="absolute left-2 right-2 bottom-0 h-[2px] bg-amber-500"
-                style={{ boxShadow: `0 0 8px ${AMBER}` }}
-              />
-            )}
-          </button>
-        ))}
-      </nav>
-
-      <div className="flex items-center px-3">
-        <span className="flex items-center gap-1.5 px-2 py-[3px] border border-yellow-400/60 bg-yellow-400/10 text-yellow-300 text-[9px] tracking-[0.2em]">
-          <span className="w-1.5 h-1.5 rounded-full bg-yellow-300 anim-blink" style={{ boxShadow: '0 0 6px #fde047' }} />
-          LIVE • ACTIVE
-        </span>
-      </div>
-
-      <div className="flex-1 flex items-center justify-center gap-3 px-3 min-w-0">
-        <label className="relative flex items-center w-full max-w-[380px] group">
-          <Search size={12} className="absolute left-2.5 text-neutral-500 group-focus-within:text-amber-400" />
-          <input
-            ref={searchRef}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search task, agent, or milestone..."
-            className="w-full h-7 bg-[#0b0b0b] border border-[#262626] focus:border-amber-500/70 outline-none pl-7 pr-12 text-[11px] text-neutral-200 placeholder:text-neutral-600"
-          />
-          {search ? (
-            <button onClick={() => setSearch('')} className="absolute right-2 text-neutral-500 hover:text-amber-400 cursor-pointer">
-              <X size={12} />
-            </button>
-          ) : (
-            <kbd className="absolute right-2 text-[9px] text-neutral-600 border border-[#262626] px-1">/</kbd>
-          )}
-        </label>
-        <div className="flex border border-[#262626] shrink-0">
-          {[
-            ['HEATMAP', Grid3x3],
-            ['3D GRAPH', Orbit],
-          ].map(([v, Icon]) => (
+    <header className="shrink-0 relative z-20 bg-[#050505]">
+      {/* row 1: back + tabs + live + clock */}
+      <div className="h-8 flex items-stretch border-b border-[#262626]">
+        <button
+          onClick={onBack}
+          disabled={!canBack}
+          className="flex items-center gap-1 px-3 border-r border-[#262626] text-[10px] font-bold tracking-[0.15em] text-neutral-200 hover:text-amber-400 disabled:text-neutral-600 cursor-pointer"
+        >
+          ◂ BACK
+        </button>
+        <nav className="flex items-stretch">
+          {TABS.map((t) => (
             <button
-              key={v}
-              onClick={() => setView(v)}
-              className={`flex items-center gap-1.5 h-7 px-2.5 text-[9px] tracking-[0.18em] cursor-pointer transition-colors ${
-                view === v ? 'bg-amber-500/15 text-amber-400' : 'text-neutral-500 hover:text-neutral-200'
+              key={t}
+              onClick={() => setTab(t)}
+              className={`relative px-3 text-[10px] font-bold tracking-[0.15em] cursor-pointer border-r border-[#1a1a1a] ${
+                tab === t ? 'text-amber-400 bg-amber-500/[0.06]' : 'text-neutral-300 hover:text-white'
               }`}
             >
-              <Icon size={11} />
-              {v}
+              {t}
+              {tab === t && <span className="absolute left-0 right-0 bottom-0 h-[2px] bg-amber-400" style={{ boxShadow: `0 0 8px ${AMBER}` }} />}
             </button>
           ))}
+        </nav>
+        <div className="flex items-center px-3">
+          <span className="flex items-center gap-1.5 px-2 py-[2px] border border-yellow-400/70 bg-yellow-400/10 text-yellow-300 text-[9px] font-bold tracking-[0.2em]">
+            <span className="w-1.5 h-1.5 rounded-full bg-yellow-300 anim-blink" style={{ boxShadow: '0 0 6px #fde047' }} />
+            LIVE • ACTIVE
+          </span>
+        </div>
+        <div className="ml-auto flex items-center gap-2 px-3">
+          <Hexagon size={12} className="text-amber-500" />
+          <span className="text-[9px] tracking-[0.25em] text-neutral-500">MISSION//CTRL</span>
+          <span className="w-px h-4 bg-[#262626] mx-1" />
+          <Clock />
         </div>
       </div>
 
-      <div className="flex items-center gap-4 px-3 border-l border-[#262626]">
-        <Clock />
+      {/* row 2: <GO> + view toggles + count + search + actions */}
+      <div className="h-9 flex items-stretch border-b border-[#262626]">
+        <span className="flex items-center px-3 text-[10px] font-bold text-amber-500 border-r border-[#262626]">&lt;GO&gt;</span>
+        {[
+          ['HEAT', 'MAP', 'HEATMAP', Grid3x3],
+          ['3D', 'GRAPH', '3D GRAPH', Orbit],
+        ].map(([a, b, v]) => (
+          <button
+            key={v}
+            onClick={() => setView(v)}
+            className={`flex flex-col justify-center px-3 text-left text-[9px] leading-[11px] font-bold tracking-[0.12em] border-r border-[#262626] cursor-pointer ${
+              view === v ? 'text-amber-400 bg-amber-500/10' : 'text-neutral-300 hover:text-white'
+            }`}
+          >
+            <span>{a}</span>
+            <span>{b}</span>
+          </button>
+        ))}
+        <span className="flex items-center px-3 text-[11px] font-bold text-amber-400 tracking-[0.1em] border-r border-[#262626] whitespace-nowrap">
+          {taskCount} TASKS<span className="anim-blink">_</span>
+        </span>
+        <label className="flex-1 flex items-center px-2 min-w-0">
+          <div className="relative flex items-center w-full max-w-[460px] group">
+            <Search size={12} className="absolute left-2.5 text-neutral-500 group-focus-within:text-amber-400" />
+            <input
+              ref={searchRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search task, agent, or milestone..."
+              className="w-full h-6 bg-[#090909] border border-neutral-500/60 focus:border-amber-400 outline-none pl-7 pr-10 text-[11px] text-neutral-100 placeholder:text-neutral-500"
+            />
+            {search ? (
+              <button onClick={() => setSearch('')} className="absolute right-2 text-neutral-500 hover:text-amber-400 cursor-pointer">
+                <X size={12} />
+              </button>
+            ) : (
+              <kbd className="absolute right-2 text-[9px] text-neutral-600 border border-[#333] px-1">/</kbd>
+            )}
+          </div>
+        </label>
+        <button
+          onClick={onReplay}
+          className="flex items-center gap-1.5 px-3 my-1 mr-2 border border-neutral-300/70 text-neutral-100 text-[10px] font-bold tracking-[0.15em] hover:border-amber-400 hover:text-amber-400 cursor-pointer"
+        >
+          <RotateCcw size={11} /> REPLAY
+        </button>
         <button
           onClick={onSimulate}
-          className={`flex items-center gap-1.5 h-8 px-3 border text-[10px] tracking-[0.18em] cursor-pointer transition-all ${
-            bursting
-              ? 'border-amber-400 bg-amber-500 text-black'
-              : 'border-amber-500/70 text-amber-400 hover:bg-amber-500/15'
+          className={`flex items-center gap-1.5 px-3 my-1 mr-3 border text-[10px] font-bold tracking-[0.15em] cursor-pointer transition-all ${
+            bursting ? 'border-amber-300 bg-amber-400 text-black' : 'border-amber-500/80 text-amber-400 hover:bg-amber-500/15'
           }`}
           style={{ boxShadow: bursting ? `0 0 22px ${AMBER}` : `0 0 10px ${AMBER}33` }}
         >
@@ -339,23 +352,20 @@ function Sidebar({ tasks, visibleTasks, listRef, itemRefs, selected, onSelect, h
   }, [tasks]);
 
   return (
-    <aside className="w-[290px] shrink-0 flex flex-col border-r border-[#262626] bg-[#050505]/85 relative z-10">
-      <PanelHeader icon={Activity} title="Active Queue / Tasks">
-        <span className="text-[10px] text-amber-400">{tasks.length}</span>
-      </PanelHeader>
-      <div className="grid grid-cols-4 border-b border-[#262626] text-center">
-        {['DONE', 'IN-PROG', 'QUEUE', 'HOLD'].map((s) => (
-          <div key={s} className="py-1.5 border-r last:border-r-0 border-[#262626]">
-            <div className="text-[13px] leading-none" style={{ color: STATUS[s].color }}>
-              {pad(counts[s])}
-            </div>
-            <div className="text-[8px] text-neutral-600 tracking-[0.15em] mt-1">{s}</div>
-          </div>
-        ))}
+    <aside className="w-[300px] shrink-0 flex flex-col relative z-10">
+      <div className="h-7 shrink-0 flex items-center gap-2 px-3">
+        <span className="text-[10px] font-bold tracking-[0.1em] text-amber-400 whitespace-nowrap">ACTIVE QUEUE / TASKS</span>
+        <span className="ml-auto flex gap-1.5 text-[8px] font-bold whitespace-nowrap">
+          <span style={{ color: EMERALD }}>{pad(counts.DONE)} DONE</span>
+          <span style={{ color: AMBER }}>{pad(counts['IN-PROG'])} RUN</span>
+          <span className="text-neutral-500">{pad(counts.QUEUE)} QUE</span>
+          <span style={{ color: '#EF4444' }}>{pad(counts.HOLD)} HLD</span>
+        </span>
       </div>
       <ul ref={listRef} className="flex-1 min-h-0 overflow-y-auto scroll-thin">
-        {visibleTasks.map((t) => {
+        {visibleTasks.map((t, i) => {
           const cat = CAT[t.cat];
+          const s = STATUS[t.status];
           const isSel = selected?.type === 'task' && selected.id === t.id;
           const isHover = hoverTask === t.id;
           const fresh = t.born && Date.now() - t.born < 2500;
@@ -366,46 +376,33 @@ function Sidebar({ tasks, visibleTasks, listRef, itemRefs, selected, onSelect, h
               onMouseEnter={() => setHoverTask(t.id)}
               onMouseLeave={() => setHoverTask(null)}
               onClick={() => onSelect(isSel ? null : { type: 'task', id: t.id })}
-              className={`relative px-3 py-[7px] border-b border-[#161616] cursor-pointer transition-colors ${
-                fresh ? 'anim-slide-in' : ''
-              } ${isSel ? 'bg-amber-500/[0.08]' : isHover ? 'bg-white/[0.03]' : ''}`}
+              title={`${t.id} • ${t.title} • ${t.status} ${Math.floor(t.progress)}%`}
+              className={`relative h-[30px] flex items-center gap-2 pl-3 pr-4 cursor-pointer ${fresh ? 'anim-slide-in' : ''} ${
+                isSel ? 'bg-amber-500/[0.12]' : isHover ? 'bg-white/[0.04]' : ''
+              }`}
             >
-              {(isSel || isHover) && (
-                <span className="absolute left-0 top-0 bottom-0 w-[2px]" style={{ background: isSel ? AMBER : cat.color }} />
-              )}
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] text-neutral-500 shrink-0">{t.id}</span>
-                <span className={`text-[11px] truncate ${isSel ? 'text-amber-200' : 'text-neutral-200'}`}>{t.title}</span>
-                <span className="ml-auto">
-                  <StatusChip status={t.status} />
-                </span>
-              </div>
-              <div className="flex items-center gap-2 mt-1.5">
-                <span
-                  className="text-[8px] px-1 leading-[12px] border shrink-0 w-9 text-center"
-                  style={{ color: cat.color, borderColor: `${cat.color}55` }}
-                >
-                  {t.code}
-                </span>
-                <div className="flex-1 h-[3px] bg-[#1a1a1a] relative overflow-hidden">
-                  <div
-                    className="absolute inset-y-0 left-0 transition-[width] duration-700"
-                    style={{ width: `${t.progress}%`, background: cat.color, boxShadow: `0 0 6px ${cat.color}` }}
-                  />
-                </div>
-                <span className="text-[9px] text-neutral-400 w-8 text-right">{Math.floor(t.progress)}%</span>
-              </div>
-              {/* port where the flow line leaves the queue */}
+              <span className="text-[10px] text-neutral-600 w-4 text-right shrink-0">{i + 1}</span>
               <span
-                className="absolute -right-[3px] top-1/2 -translate-y-1/2 w-[5px] h-[5px] rotate-45"
-                style={{ background: cat.color, boxShadow: `0 0 6px ${cat.color}`, opacity: t.status === 'QUEUE' ? 0.4 : 1 }}
-              />
+                className="text-[12px] font-bold tracking-wide w-[46px] shrink-0"
+                style={{ color: isSel ? '#fff' : '#FBBF24', textShadow: `0 0 6px ${AMBER}55` }}
+              >
+                {t.ticker}
+              </span>
+              <span className="text-[11px] font-bold w-[34px] shrink-0" style={{ color: s.color, textShadow: t.status === 'QUEUE' ? 'none' : `0 0 7px ${s.color}` }}>
+                {t.code}
+              </span>
+              <span className={`text-[10px] truncate flex-1 ${isSel || isHover ? 'text-neutral-200' : 'text-neutral-500'}`}>{t.title}</span>
+              <span className="text-[8px] font-bold tracking-wider shrink-0 w-[42px] text-right" style={{ color: s.color }}>
+                {t.status === 'IN-PROG' ? `${Math.floor(t.progress)}%` : t.status}
+              </span>
+              {/* progress hairline */}
+              <span className="absolute left-3 right-4 bottom-0 h-px bg-[#151515]">
+                <span className="block h-full transition-[width] duration-700" style={{ width: `${t.progress}%`, background: `${cat.color}88` }} />
+              </span>
             </li>
           );
         })}
-        {visibleTasks.length === 0 && (
-          <li className="p-4 text-[10px] text-neutral-600 tracking-widest">NO MATCHES // REFINE QUERY</li>
-        )}
+        {visibleTasks.length === 0 && <li className="p-4 text-[10px] text-neutral-600 tracking-widest">NO MATCHES // REFINE QUERY</li>}
       </ul>
     </aside>
   );
@@ -413,29 +410,35 @@ function Sidebar({ tasks, visibleTasks, listRef, itemRefs, selected, onSelect, h
 
 /* ───────────────────────────── flow graph (centerpiece) ───────────────────────────── */
 
+const HUB_X = 0.27; // hub position as a fraction of graph width
+const CAT_POS = [
+  [-0.14, -0.8, 0.25],
+  [0.4, -0.44, -0.3],
+  [-0.34, -0.1, 0.38],
+  [0.44, 0.12, 0.08],
+  [-0.08, 0.5, -0.36],
+  [0.3, 0.82, 0.22],
+];
+const gauss = () => Math.random() + Math.random() + Math.random() - 1.5;
+
 function FlowGraph({
   tasks, visibleIds, selected, onSelect, hoverTask, hoverCat, setHoverCat, settings, setSettings,
   listRef, itemRefs, engine, completion, throughput, heat, onBoost, onToggleHold,
 }) {
   const wrapRef = useRef(null);
   const canvasRef = useRef(null);
-  const hubRef = useRef(null);
   const badgeRefs = useRef([]);
   const S = useRef({});
 
   const focusTask = hoverTask || (selected?.type === 'task' ? selected.id : null);
   const focusCat = hoverCat || (selected?.type === 'cat' ? selected.id : null);
-  S.current = { tasks, visibleIds, focusTask, focusCat, settings, hoverCat };
+  S.current = { tasks, visibleIds, focusTask, focusCat, settings, hoverCat, onSelect, selected };
 
   const catStats = useMemo(
     () =>
       CATS.map((c) => {
         const ts = tasks.filter((t) => t.cat === c.id);
-        return {
-          total: ts.length,
-          done: ts.filter((t) => t.status === 'DONE').length,
-          avg: ts.length ? ts.reduce((a, t) => a + t.progress, 0) / ts.length : 0,
-        };
+        return { total: ts.length, done: ts.filter((t) => t.status === 'DONE').length };
       }),
     [tasks],
   );
@@ -445,24 +448,38 @@ function FlowGraph({
     const wrap = wrapRef.current;
     const ctx = canvas.getContext('2d');
     const sprites = Object.fromEntries(CATS.map((c) => [c.id, makeSprite(c.rgb)]));
-    const ambSprite = makeSprite('245,158,11');
+    const ambSprite = makeSprite('255,214,102');
     let W = 0, H = 0, dpr = 1, raf = 0;
     let last = performance.now();
-    let rot = 0.4, rotVel = 0;
     let geo = null, geoAt = 0, geoDirty = true;
     let hubGlow = 0;
     const catPing = CATS.map(() => 0);
+    const view = { yaw: 0.35, pitch: -0.12, zoom: 1, drag: null };
+    let proj = [];
 
-    const stars = Array.from({ length: 150 }, () => ({
-      x: Math.random(), y: Math.random(), r: Math.random() * 1.1 + 0.2,
-      p: Math.random() * TAU, v: rand(0.002, 0.008),
+    const stars = Array.from({ length: 260 }, () => ({
+      x: Math.random(), y: Math.random(), r: Math.random() < 0.85 ? 1 : 1.6, p: Math.random() * TAU, v: rand(0.002, 0.007),
     }));
-    const motes = CATS.map(() =>
-      Array.from({ length: 14 }, () => ({
-        r: rand(34, 70), a: Math.random() * TAU, y: rand(-18, 18), v: rand(0.15, 0.5) * (Math.random() < 0.5 ? -1 : 1),
-        p: Math.random() * TAU, s: rand(0.8, 1.8),
-      })),
-    );
+    // dense multi-hue dot clusters (one nebula per category) + tangled intra-cluster links
+    const clusters = CATS.map((c, ci) => {
+      const alt = CATS[(ci + 1) % CATS.length].rgb, alt2 = CATS[(ci + 3) % CATS.length].rgb;
+      const parts = Array.from({ length: 120 }, () => {
+        const r = Math.random();
+        return {
+          o: [gauss() * 0.3, gauss() * 0.17, gauss() * 0.3],
+          rgb: r < 0.62 ? c.rgb : r < 0.84 ? alt : alt2,
+          s: Math.random() < 0.75 ? 1.6 : 2.8,
+          p: Math.random() * TAU,
+        };
+      });
+      const links = [];
+      for (let i = 0; i < parts.length; i++) {
+        links.push([i, rint(0, parts.length - 1)]);
+        if (Math.random() < 0.5) links.push([i, rint(0, parts.length - 1)]);
+      }
+      const fibers = Array.from({ length: 14 }, () => ({ pi: rint(0, parts.length - 1), j1: rand(-1, 1), j2: rand(-1, 1) }));
+      return { parts, links, fibers };
+    });
 
     const resize = () => {
       const r = wrap.getBoundingClientRect();
@@ -481,11 +498,51 @@ function FlowGraph({
     const onScroll = () => (geoDirty = true);
     list?.addEventListener('scroll', onScroll, { passive: true });
 
-    // All layout reads happen here, batched, never interleaved with style writes.
+    // ── drag to turn / scroll to zoom / click a node ──
+    const onDown = (e) => {
+      if (e.button !== 0) return;
+      view.drag = { x: e.clientX, y: e.clientY, yaw: view.yaw, pitch: view.pitch, moved: false };
+      wrap.setPointerCapture(e.pointerId);
+      wrap.style.cursor = 'grabbing';
+    };
+    const onMove = (e) => {
+      const d = view.drag;
+      if (!d) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) d.moved = true;
+      view.yaw = d.yaw + dx * 0.006;
+      view.pitch = Math.max(-1.1, Math.min(1.1, d.pitch + dy * 0.005));
+    };
+    const onUp = (e) => {
+      const d = view.drag;
+      view.drag = null;
+      wrap.style.cursor = 'grab';
+      if (!d || d.moved) return;
+      const r = wrap.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      let best = null, bd = Infinity;
+      proj.forEach((p, i) => {
+        const dd = Math.hypot(p.x - x, p.y - y);
+        if (dd < 70 * p.s && dd < bd) { bd = dd; best = i; }
+      });
+      const hubX = W * HUB_X, hubY = H * 0.5;
+      const sel = S.current.selected;
+      if (best !== null) S.current.onSelect(sel?.type === 'cat' && sel.id === CATS[best].id ? null : { type: 'cat', id: CATS[best].id });
+      else if (Math.hypot(x - hubX, y - hubY) < 36) S.current.onSelect({ type: 'hub' });
+      else S.current.onSelect(null);
+    };
+    const onWheel = (e) => {
+      e.preventDefault();
+      view.zoom = Math.max(0.55, Math.min(2.4, view.zoom * Math.exp(-e.deltaY * 0.0012)));
+    };
+    wrap.addEventListener('pointerdown', onDown);
+    wrap.addEventListener('pointermove', onMove);
+    wrap.addEventListener('pointerup', onUp);
+    wrap.addEventListener('wheel', onWheel, { passive: false });
+
     const computeGeo = () => {
       const wr = wrap.getBoundingClientRect();
       const lr = list?.getBoundingClientRect();
-      const hr = hubRef.current.getBoundingClientRect();
       const anchors = {};
       if (lr) {
         const top = lr.top - wr.top + 3, bot = lr.bottom - wr.top - 3;
@@ -495,28 +552,26 @@ function FlowGraph({
           anchors[id] = { y: Math.max(top, Math.min(bot, y)), vis: y >= top && y <= bot };
         }
       }
-      return {
-        anchors,
-        hub: { x0: hr.left - wr.left, x1: hr.right - wr.left, y: hr.top + hr.height / 2 - wr.top, h: hr.height },
-        bw: badgeRefs.current.map((b) => (b ? b.offsetWidth / 2 : 50)),
-      };
+      return { anchors };
     };
 
-    const strokeGlow = (p, rgb, alpha, width, dash, t) => {
+    const stroke = (p, rgb, alpha, width, dash, t) => {
       ctx.beginPath();
       ctx.moveTo(p[0], p[1]);
       ctx.bezierCurveTo(p[2], p[3], p[4], p[5], p[6], p[7]);
-      ctx.strokeStyle = `rgba(${rgb},${alpha * 0.16})`;
-      ctx.lineWidth = width * 5;
-      ctx.stroke();
+      if (width > 1.2) {
+        ctx.strokeStyle = `rgba(${rgb},${alpha * 0.14})`;
+        ctx.lineWidth = width * 4;
+        ctx.stroke();
+      }
       ctx.strokeStyle = `rgba(${rgb},${alpha})`;
       ctx.lineWidth = width;
       ctx.stroke();
       if (dash) {
-        ctx.setLineDash([2, 16]);
-        ctx.lineDashOffset = -t * 46;
-        ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.55})`;
-        ctx.lineWidth = width + 0.6;
+        ctx.setLineDash([2, 18]);
+        ctx.lineDashOffset = -t * 50;
+        ctx.strokeStyle = `rgba(255,255,255,${alpha * 0.7})`;
+        ctx.lineWidth = width + 0.8;
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -536,34 +591,43 @@ function FlowGraph({
         geoAt = now;
         geoDirty = false;
       }
-      const { anchors, hub, bw } = geo;
+      const { anchors } = geo;
 
-      // ── 3D constellation projection ──
-      const targetVel = hC ? 0 : 0.09 * st.rotSpeed * (bursting ? 3.5 : 1);
-      rotVel += (targetVel - rotVel) * Math.min(1, dt * 3);
-      rot += rotVel * dt;
-      const cx = Math.max(hub.x1 + 90, W * 0.775);
-      const cy = H * 0.5;
-      const R = Math.max(70, Math.min(W * 0.15, H * 0.4, 210, (W - cx) * 0.62));
-      const F = 1000;
-      const proj = CATS.map((c, i) => {
-        const a = rot + (i * TAU) / CATS.length;
-        const x = Math.cos(a) * R;
-        const z = Math.sin(a) * R;
-        const y = Math.sin(a) * R * 0.62 + (i % 2 ? 1 : -1) * R * 0.1;
-        const s = F / (F + z);
-        return { x: cx + x * s, y: cy + y * s, s, depth: (1 - Math.sin(a)) / 2 };
+      // ── 3D camera ──
+      if (!view.drag && !hC) view.yaw += 0.07 * st.rotSpeed * (bursting ? 4 : 1) * dt;
+      const hubX = W * HUB_X, hubY = H * 0.5;
+      const span = W - hubX;
+      const U = Math.min(span * 0.4, H * 0.44) * view.zoom;
+      const cx = hubX + span * 0.58, cy = H * 0.5;
+      const cyw = Math.cos(view.yaw), syw = Math.sin(view.yaw), cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
+      const P = (x, y, z) => {
+        const x1 = x * cyw + z * syw;
+        const z1 = -x * syw + z * cyw;
+        const y1 = y * cp - z1 * sp;
+        const z2 = y * sp + z1 * cp;
+        const s = 3 / (3 + z2);
+        return [cx + x1 * U * s, cy + y1 * U * s, s, z2];
+      };
+      proj = CAT_POS.map(([x, y, z]) => {
+        const [px, py, s, z2] = P(x, y, z);
+        return { x: px, y: py, s, depth: Math.max(0, Math.min(1, (1 - z2) / 2)) };
       });
-      // style writes after all reads
+      // project every cluster particle once
+      const pp = clusters.map((cl, ci) => {
+        const [bx, by, bz] = CAT_POS[ci];
+        return cl.parts.map((p) => P(bx + p.o[0], by + p.o[1], bz + p.o[2]));
+      });
+      // badge writes (after all layout reads)
       proj.forEach((p, i) => {
         const el = badgeRefs.current[i];
         if (!el) return;
-        el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%) scale(${p.s.toFixed(3)})`;
+        const s = Math.max(0.75, Math.min(1.25, p.s));
+        el.style.transform = `translate(${(p.x - 36 * s).toFixed(1)}px,${(p.y - 30 * s).toFixed(1)}px) scale(${s.toFixed(3)})`;
         el.style.zIndex = String(10 + Math.round(p.s * 50));
-        el.style.opacity = String(0.5 + 0.5 * p.depth);
+        el.style.opacity = String(0.55 + 0.45 * p.depth);
       });
 
-      // ── pulses: spawn + advance ──
+      // ── spawn pulses ──
       const pulses = engine.pulses.current;
       if (flow) {
         const k = st.density * (bursting ? 5 : 1);
@@ -573,26 +637,24 @@ function FlowGraph({
         }
       }
       const byId = {};
-      ts.forEach((x, i) => (byId[x.id] = { task: x, idx: i }));
+      ts.forEach((x) => (byId[x.id] = x));
+      const catCount = CATS.map((c) => ts.filter((x) => x.cat === c.id).length);
+      const nFib = catCount.map((n) => Math.min(14, 4 + n * 3));
 
-      // ── geometry for curves ──
-      const n = ts.length;
-      const sp = Math.min(3.2, (hub.h * 0.7) / Math.max(1, n));
+      // ── curves ──
       const taskCurve = {};
-      ts.forEach((task, i) => {
+      for (const task of ts) {
         const an = anchors[task.id];
-        if (!an) return;
-        const ey = hub.y + (i - (n - 1) / 2) * sp;
-        const d = hub.x0;
-        taskCurve[task.id] = [0, an.y, d * 0.5, an.y, hub.x0 - d * 0.45, ey, hub.x0, ey];
-      });
-      const catCurve = CATS.map((c, i) => {
-        const p = proj[i];
-        const sy = hub.y + (i - 2.5) * 7;
-        const ex = p.x - bw[i] * p.s - 2;
-        const d = Math.max(30, ex - hub.x1);
-        return [hub.x1, sy, hub.x1 + d * 0.45, sy, ex - d * 0.45, p.y, ex, p.y];
-      });
+        if (!an) continue;
+        taskCurve[task.id] = [0, an.y, hubX * 0.42, an.y, hubX * 0.62, hubY + (an.y - hubY) * 0.04, hubX, hubY];
+      }
+      const fiberCurves = clusters.map((cl, ci) =>
+        cl.fibers.slice(0, nFib[ci]).map((f) => {
+          const [ex, ey] = pp[ci][f.pi];
+          const d = Math.max(40, ex - hubX);
+          return [hubX, hubY, hubX + d * 0.38, hubY + f.j1 * 26, ex - d * 0.4, ey + f.j2 * 30, ex, ey];
+        }),
+      );
 
       // ── draw ──
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -602,268 +664,222 @@ function FlowGraph({
         for (const s of stars) {
           s.x -= s.v * dt * (bursting ? 6 : 1);
           if (s.x < 0) s.x += 1;
-          const a = 0.25 + 0.35 * Math.sin(t * 1.6 + s.p);
-          ctx.fillStyle = `rgba(255,255,255,${a})`;
+          ctx.fillStyle = `rgba(255,255,255,${0.22 + 0.3 * Math.sin(t * 1.4 + s.p) ** 2})`;
           ctx.fillRect(s.x * W, s.y * H, s.r, s.r);
         }
       }
 
-      // orbit ellipse + constellation links
-      ctx.strokeStyle = 'rgba(245,158,11,0.10)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([3, 6]);
-      ctx.beginPath();
-      for (let k = 0; k <= 64; k++) {
-        const a = (k / 64) * TAU;
-        const x = Math.cos(a) * R, z = Math.sin(a) * R, y = Math.sin(a) * R * 0.62;
-        const s = F / (F + z);
-        const px = cx + x * s, py = cy + y * s;
-        k ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      for (let i = 0; i < CATS.length; i++) {
-        const a = proj[i], b = proj[(i + 2) % CATS.length];
-        ctx.strokeStyle = `rgba(255,255,255,${0.04 + 0.05 * Math.min(a.depth, b.depth)})`;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      }
-
       ctx.globalCompositeOperation = 'lighter';
+      const focusTaskObj = fT ? byId[fT] : null;
+      const focusC = focusTaskObj ? focusTaskObj.cat : fC;
 
-      // task → hub streams
-      const focusTaskObj = fT ? byId[fT]?.task : null;
+      // tangled links inside each cluster
+      ctx.lineWidth = 0.6;
+      clusters.forEach((cl, ci) => {
+        const dim = focusC && focusC !== CATS[ci].id ? 0.25 : 1;
+        const a = (0.14 + 0.16 * proj[ci].depth + catPing[ci] * 0.35) * dim;
+        ctx.strokeStyle = `rgba(${CATS[ci].rgb},${a})`;
+        ctx.beginPath();
+        for (const [i, j] of cl.links) {
+          ctx.moveTo(pp[ci][i][0], pp[ci][i][1]);
+          ctx.lineTo(pp[ci][j][0], pp[ci][j][1]);
+        }
+        ctx.stroke();
+      });
+
+      // task → hub fan
       for (const task of ts) {
         const p = taskCurve[task.id];
-        if (!p) continue;
+        if (!p || (vis && !vis.has(task.id))) continue;
         let alpha = STATUS[task.status].base;
         let width = 1;
         if (fT) {
-          if (task.id === fT) { alpha = 1; width = 2; } else alpha *= 0.12;
+          if (task.id === fT) { alpha = 1; width = 2.2; } else alpha *= 0.12;
         } else if (fC) {
-          if (task.cat === fC) { alpha = Math.max(alpha, 0.85); width = 1.6; } else alpha *= 0.12;
+          if (task.cat === fC) { alpha = Math.max(alpha, 0.9); width = 1.6; } else alpha *= 0.12;
         }
         if (!anchors[task.id].vis) alpha *= 0.25;
-        if (vis && !vis.has(task.id)) continue;
-        strokeGlow(p, CAT[task.cat].rgb, alpha, width, flow && task.status === 'IN-PROG' && alpha > 0.5, t);
+        stroke(p, CAT[task.cat].rgb, alpha, width, flow && task.status === 'IN-PROG' && alpha > 0.5, t);
       }
 
-      // hub → category branches
-      catCurve.forEach((p, i) => {
-        const c = CATS[i];
-        let alpha = 0.7;
-        const focusC = focusTaskObj ? focusTaskObj.cat : fC;
-        if (focusC) alpha = focusC === c.id ? 1 : 0.1;
-        const count = ts.filter((x) => x.cat === c.id).length;
-        strokeGlow(p, c.rgb, alpha * (0.55 + 0.45 * proj[i].depth), 1 + Math.min(2.4, count * 0.35), flow && alpha > 0.5, t);
+      // hub → category fiber bundles
+      fiberCurves.forEach((fs, ci) => {
+        const c = CATS[ci];
+        const alpha = (focusC ? (focusC === c.id ? 0.95 : 0.06) : 0.42) * (0.5 + 0.5 * proj[ci].depth);
+        fs.forEach((p, k) => stroke(p, c.rgb, alpha, focusC === c.id ? 1.2 : 0.9, flow && k === 0 && alpha > 0.3, t));
       });
 
-      // orbiting micro-dots around each category node
-      CATS.forEach((c, i) => {
-        const p = proj[i];
-        for (const m of motes[i]) {
-          m.a += m.v * dt * (bursting ? 3 : 1);
-          const x = p.x + Math.cos(m.a) * m.r * p.s;
-          const y = p.y + Math.sin(m.a) * m.r * 0.38 * p.s + m.y * p.s;
-          const a = (0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.2 + m.p))) * (0.4 + 0.6 * p.depth);
-          ctx.fillStyle = `rgba(${c.rgb},${a})`;
-          ctx.fillRect(x, y, m.s * p.s, m.s * p.s);
-        }
-        // arrival ripple
-        if (catPing[i] > 0.01) {
-          const k = 1 - catPing[i];
-          ctx.strokeStyle = `rgba(${c.rgb},${catPing[i] * 0.8})`;
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.ellipse(p.x, p.y, (bw[i] + 6 + k * 26) * p.s, (16 + k * 18) * p.s, 0, 0, TAU);
-          ctx.stroke();
-          catPing[i] = Math.max(0, catPing[i] - dt * 1.6);
-        }
+      // particles
+      clusters.forEach((cl, ci) => {
+        const dim = focusC && focusC !== CATS[ci].id ? 0.3 : 1;
+        cl.parts.forEach((p, k) => {
+          const [x, y, s, z2] = pp[ci][k];
+          const d = Math.max(0, Math.min(1, (1 - z2) / 2));
+          const a = (0.5 + 0.5 * (0.5 + 0.5 * Math.sin(t * 2 + p.p)) + catPing[ci] * 0.5) * (0.35 + 0.65 * d) * dim;
+          ctx.fillStyle = `rgba(${p.rgb},${Math.min(1, a)})`;
+          const r = p.s * s;
+          ctx.fillRect(x - r / 2, y - r / 2, r, r);
+        });
+        catPing[ci] = Math.max(0, catPing[ci] - dt * 1.4);
       });
 
       // pulses
       if (!flow) pulses.length = 0;
       for (let k = pulses.length - 1; k >= 0; k--) {
         const pu = pulses[k];
-        const info = byId[pu.task];
+        const task = byId[pu.task];
         const c1 = taskCurve[pu.task];
-        if (!info || !c1) { pulses.splice(k, 1); continue; }
-        const ci = CAT[info.task.cat].index;
-        const c2 = catCurve[ci];
+        if (!task || !c1) { pulses.splice(k, 1); continue; }
+        const ci = CAT[task.cat].index;
+        const fs = fiberCurves[ci];
+        const c2 = fs[(pu.fiber || 0) % fs.length];
         const prevT = pu.t;
-        pu.t += pu.speed * dt * (pu.t < 1 ? 1 : 1.25);
-        if (prevT < 1 && pu.t >= 1) hubGlow = Math.min(1.6, hubGlow + 0.12 * pu.size);
+        pu.t += pu.speed * dt * (pu.t < 1 ? 1 : 1.2);
+        if (prevT < 1 && pu.t >= 1) hubGlow = Math.min(1.8, hubGlow + 0.12 * pu.size);
         if (pu.t >= 2) {
           catPing[ci] = 1;
           engine.arrivals.current += 1;
-          engine.activity.current[info.task.cat] += 1;
+          engine.activity.current[task.cat] += 1;
           pulses.splice(k, 1);
           continue;
         }
-        const dim = (fT && pu.task !== fT) || (fC && info.task.cat !== fC) ? 0.15 : 1;
         if (vis && !vis.has(pu.task)) continue;
-        const sprite = pu.amber ? ambSprite : sprites[info.task.cat];
+        const dim = (fT && pu.task !== fT) || (fC && task.cat !== fC) ? 0.15 : 1;
+        const sprite = pu.amber ? ambSprite : sprites[task.cat];
         for (let j = 7; j >= 0; j--) {
           const tt = pu.t - j * 0.016;
           if (tt < 0) continue;
           const [x, y] = tt < 1 ? bez(c1, tt) : bez(c2, tt - 1);
-          const r = (j === 0 ? 9 : 6 - j * 0.6) * pu.size;
+          const r = (j === 0 ? 8 : 5.5 - j * 0.55) * pu.size;
           ctx.globalAlpha = dim * (j === 0 ? 1 : 0.55 * (1 - j / 8));
           ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
         }
         ctx.globalAlpha = 1;
       }
 
-      // hub shockwave
-      if (bursting || hubGlow > 0.3) {
+      // the core: a glowing orb where every stream converges
+      const breathe = 0.5 + 0.5 * Math.sin(t * 2.4);
+      const R = 34 + hubGlow * 26 + breathe * 5;
+      const g = ctx.createRadialGradient(hubX, hubY, 0, hubX, hubY, R);
+      g.addColorStop(0, 'rgba(255,255,240,1)');
+      g.addColorStop(0.12, 'rgba(255,220,120,0.95)');
+      g.addColorStop(0.35, `rgba(245,158,11,${0.45 + hubGlow * 0.2})`);
+      g.addColorStop(1, 'rgba(245,158,11,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(hubX, hubY, R, 0, TAU);
+      ctx.fill();
+      if (bursting || hubGlow > 0.4) {
         const k = (t * 0.9) % 1;
-        ctx.strokeStyle = `rgba(245,158,11,${(1 - k) * 0.35 * Math.min(1, hubGlow)})`;
+        ctx.strokeStyle = `rgba(245,158,11,${(1 - k) * 0.4 * Math.min(1, hubGlow)})`;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.arc((hub.x0 + hub.x1) / 2, hub.y, 70 + k * 120, 0, TAU);
+        ctx.arc(hubX, hubY, 30 + k * 140, 0, TAU);
         ctx.stroke();
       }
       ctx.globalCompositeOperation = 'source-over';
-
       hubGlow = Math.max(bursting ? 1 : 0, hubGlow - dt * 0.9);
-      hubRef.current?.style.setProperty('--g', hubGlow.toFixed(3));
     };
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
       list?.removeEventListener('scroll', onScroll);
+      wrap.removeEventListener('pointerdown', onDown);
+      wrap.removeEventListener('pointermove', onMove);
+      wrap.removeEventListener('pointerup', onUp);
+      wrap.removeEventListener('wheel', onWheel);
     };
   }, [engine, itemRefs, listRef]);
 
   const inFlight = engine.pulses.current.length;
   const selTask = selected?.type === 'task' ? tasks.find((t) => t.id === selected.id) : null;
+  const stop = (e) => e.stopPropagation();
 
   return (
-    <section className="flex-1 min-h-0 flex flex-col">
-      <PanelHeader icon={Cpu} title="Neural Flow // Core Engine">
-        <span className="hidden lg:flex items-center gap-1.5 text-[9px] tracking-[0.18em] text-neutral-500">
-          <Crosshair size={11} className="text-amber-500/70" /> CLICK A NODE TO INSPECT
+    <section ref={wrapRef} className="relative flex-1 min-h-0 overflow-hidden" style={{ cursor: 'grab', touchAction: 'none' }}>
+      <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none" />
+
+      {/* hint + controls */}
+      <div className="absolute right-3 top-2 flex flex-col items-end gap-1.5 z-[150]" onPointerDown={stop}>
+        <span className="text-[10px] font-bold tracking-[0.12em] text-neutral-200">
+          DRAG TO TURN · SCROLL TO ZOOM · CLICK A NODE TO INSPECT
         </span>
-        <span className="w-px h-4 bg-[#262626]" />
-        <button
-          onClick={() => setSettings((s) => ({ ...s, flow: !s.flow }))}
-          className={`flex items-center gap-1.5 px-2 h-6 border text-[9px] tracking-[0.18em] cursor-pointer ${
-            settings.flow ? 'border-emerald-500/50 text-emerald-400 bg-emerald-500/10' : 'border-[#333] text-neutral-500'
-          }`}
-        >
-          {settings.flow ? <Pause size={10} /> : <Play size={10} />}
-          TOGGLE FLOW ANIMATION
-        </button>
-        <span className="w-px h-4 bg-[#262626]" />
         <div className="flex items-center gap-2">
-          <span className="text-[9px] tracking-[0.18em] text-neutral-500">COMPLETE</span>
-          <div className="w-24 h-[5px] bg-[#1a1a1a] flex gap-px">
-            {Array.from({ length: 20 }, (_, i) => (
-              <span
-                key={i}
-                className="flex-1"
-                style={{
-                  background: i < Math.round(completion / 5) ? EMERALD : '#1f1f1f',
-                  boxShadow: i < Math.round(completion / 5) ? `0 0 4px ${EMERALD}` : 'none',
-                }}
-              />
-            ))}
-          </div>
-          <span className="text-[12px] text-emerald-400 w-12 text-right" style={{ textShadow: `0 0 8px ${EMERALD}` }}>
-            {completion.toFixed(1)}%
+          <button
+            onClick={() => setSettings((s) => ({ ...s, flow: !s.flow }))}
+            className={`flex items-center gap-1.5 px-2 h-6 border text-[9px] font-bold tracking-[0.15em] cursor-pointer bg-[#050505]/80 ${
+              settings.flow ? 'border-emerald-500/60 text-emerald-400' : 'border-[#444] text-neutral-500'
+            }`}
+          >
+            {settings.flow ? <Pause size={10} /> : <Play size={10} />}
+            TOGGLE FLOW ANIMATION
+          </button>
+          <span className="flex items-center gap-2 h-6 px-2 border border-[#333] bg-[#050505]/80">
+            <span className="text-[9px] font-bold tracking-[0.15em] text-neutral-400">COMPLETE</span>
+            <span className="text-[12px] font-bold text-emerald-400" style={{ textShadow: `0 0 8px ${EMERALD}` }}>
+              {completion.toFixed(1)}%
+            </span>
           </span>
         </div>
-      </PanelHeader>
+      </div>
 
-      <div
-        ref={wrapRef}
-        className="relative flex-1 min-h-0 overflow-hidden dot-grid scanline"
-        onClick={() => onSelect(null)}
+      {/* hub label (the orb itself is drawn on the canvas) */}
+      <button
+        onPointerDown={stop}
+        onClick={() => onSelect(selected?.type === 'hub' ? null : { type: 'hub' })}
+        className="absolute -translate-x-1/2 flex flex-col items-center cursor-pointer z-[120]"
+        style={{ left: `${HUB_X * 100}%`, top: 'calc(50% + 34px)' }}
       >
-        <canvas ref={canvasRef} className="absolute inset-0 pointer-events-none" />
+        <span className="px-2 py-[2px] border border-amber-400 bg-[#050505]/90 text-[11px] font-bold tracking-[0.12em] text-amber-400" style={{ boxShadow: `0 0 10px ${AMBER}55` }}>
+          MASTERMIND
+        </span>
+        <span className="mt-1 text-[9px] font-bold tracking-[0.12em] text-neutral-400">
+          {completion.toFixed(1)}% · {throughput}/s · {inFlight} PKT
+        </span>
+      </button>
 
-        {/* zone labels */}
-        <span className="absolute left-3 top-2 text-[8px] tracking-[0.3em] text-neutral-600">INGEST ▸ {tasks.length} STREAMS</span>
-        <span className="absolute left-[34%] -translate-x-1/2 top-2 text-[8px] tracking-[0.3em] text-neutral-600">PROGRESS HUB</span>
-        <span className="absolute right-3 top-2 text-[8px] tracking-[0.3em] text-neutral-600">CATEGORY NODES ◂ 3D</span>
+      {/* category badges ride on top of their 3D clusters (positioned by the canvas loop) */}
+      {CATS.map((c, i) => {
+        const st = catStats[i];
+        const sel = selected?.type === 'cat' && selected.id === c.id;
+        return (
+          <button
+            key={c.id}
+            ref={(el) => (badgeRefs.current[i] = el)}
+            onPointerDown={stop}
+            onMouseEnter={() => setHoverCat(c.id)}
+            onMouseLeave={() => setHoverCat(null)}
+            onClick={() => onSelect(sel ? null : { type: 'cat', id: c.id })}
+            className="absolute left-0 top-0 origin-top-left flex items-stretch border-2 bg-[#050505]/85 cursor-pointer will-change-transform whitespace-nowrap"
+            style={{ borderColor: c.color, boxShadow: `0 0 ${sel ? 20 : 10}px ${c.color}${sel ? 'cc' : '55'}` }}
+          >
+            <span className="px-1 text-[10px] font-bold leading-[18px] text-black" style={{ background: c.color }}>
+              {c.code}
+            </span>
+            <span className="px-1.5 text-[11px] font-bold leading-[18px] tracking-[0.06em]" style={{ color: c.color, textShadow: `0 0 6px ${c.color}88` }}>
+              {c.id}
+            </span>
+            <span className="pr-1.5 text-[9px] leading-[18px] text-neutral-400">
+              {st.done}/{st.total}
+            </span>
+          </button>
+        );
+      })}
 
-        {/* central hub */}
-        <div
-          ref={hubRef}
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect(selected?.type === 'hub' ? null : { type: 'hub' });
-          }}
-          className="hub-glow absolute left-[34%] top-1/2 -translate-x-1/2 -translate-y-1/2 w-[170px] h-[150px] border border-amber-500/80 bg-[#080604]/90 cursor-pointer z-20 flex flex-col items-center justify-center"
-        >
-          <Corners color={AMBER} size={10} />
-          <div className="absolute -inset-5 border border-dashed border-amber-500/20 rounded-full anim-spin pointer-events-none" />
-          <div className="absolute -inset-9 border border-dotted border-cyan-400/15 rounded-full anim-spin-rev pointer-events-none" />
-          <span className="text-[8px] tracking-[0.3em] text-amber-500/70">CORE ENGINE</span>
-          <div className="flex items-center gap-1.5 mt-1">
-            <Cpu size={14} className="text-amber-400" style={{ filter: `drop-shadow(0 0 4px ${AMBER})` }} />
-            <span className="text-[13px] font-bold tracking-[0.2em] text-amber-300">MASTERMIND</span>
-          </div>
-          <span className="text-[26px] leading-none mt-2 text-neutral-50" style={{ textShadow: `0 0 14px ${AMBER}` }}>
-            {completion.toFixed(1)}
-            <span className="text-[12px] text-amber-400">%</span>
+      {/* legend */}
+      <div className="absolute left-1/2 -translate-x-1/2 bottom-2 flex items-center gap-3 text-[8px] font-bold tracking-[0.2em] text-neutral-500 pointer-events-none">
+        {Object.entries(STATUS).map(([k, v]) => (
+          <span key={k} className="flex items-center gap-1">
+            <span className="w-1.5 h-1.5" style={{ background: v.color, boxShadow: `0 0 4px ${v.color}` }} />
+            {k}
           </span>
-          <div className="flex gap-3 mt-2 text-[8px] tracking-[0.15em] text-neutral-500">
-            <span>
-              THRU <span className="text-cyan-400">{throughput}</span>/s
-            </span>
-            <span>
-              PKT <span className="text-emerald-400">{inFlight}</span>
-            </span>
-          </div>
-        </div>
+        ))}
+        {!settings.flow && <span className="text-red-400">FLOW PAUSED</span>}
+      </div>
 
-        {/* 3D category constellation (positions driven by the canvas loop) */}
-        {CATS.map((c, i) => {
-          const st = catStats[i];
-          const sel = selected?.type === 'cat' && selected.id === c.id;
-          const Icon = c.icon;
-          return (
-            <button
-              key={c.id}
-              ref={(el) => (badgeRefs.current[i] = el)}
-              onMouseEnter={() => setHoverCat(c.id)}
-              onMouseLeave={() => setHoverCat(null)}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelect(sel ? null : { type: 'cat', id: c.id });
-              }}
-              className="absolute left-0 top-0 flex items-center gap-1.5 px-2 h-7 border bg-[#050505]/90 cursor-pointer will-change-transform whitespace-nowrap"
-              style={{
-                borderColor: c.color,
-                color: c.color,
-                boxShadow: `0 0 ${sel ? 22 : 12}px ${c.color}${sel ? 'aa' : '55'}, inset 0 0 10px ${c.color}22`,
-              }}
-            >
-              <Icon size={11} />
-              <span className="text-[10px] tracking-[0.15em] font-medium">{c.id}</span>
-              <span className="text-[9px] text-neutral-400">
-                {st.done}/{st.total}
-              </span>
-            </button>
-          );
-        })}
-
-        {/* legend */}
-        <div className="absolute left-[34%] -translate-x-1/2 bottom-2 flex items-center gap-3 text-[8px] tracking-[0.2em] text-neutral-500 pointer-events-none">
-          {Object.entries(STATUS).map(([k, v]) => (
-            <span key={k} className="flex items-center gap-1">
-              <span className="w-1.5 h-1.5" style={{ background: v.color, boxShadow: `0 0 4px ${v.color}` }} />
-              {k}
-            </span>
-          ))}
-          {!settings.flow && <span className="text-red-400">FLOW PAUSED</span>}
-        </div>
-
-        {selected && (
+      {selected && (
+        <div onPointerDown={stop}>
           <Inspector
             selected={selected}
             tasks={tasks}
@@ -876,8 +892,8 @@ function FlowGraph({
             onBoost={onBoost}
             onToggleHold={onToggleHold}
           />
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -1215,7 +1231,26 @@ function SettingsPanel({ settings, setSettings, onReset }) {
 
 /* ───────────────────────────── log feed ───────────────────────────── */
 
-function LogFeed({ logs, search, tagFilter }) {
+const TAG_BG = { SYSTEM: '#F59E0B', AGENT: '#06B6D4', TASK: '#10B981', WARN: '#EF4444', USER: '#8B5CF6' };
+
+/** Highlight TASK ids and category names inside a log message. */
+function LogText({ text, tickers }) {
+  const parts = text.split(/(TASK-\d+|RESEARCH|DESIGN|DEVELOPMENT|TESTING|DEPLOYMENT|ANALYTICS)/g);
+  return parts.map((p, i) => {
+    if (/^TASK-\d+$/.test(p)) {
+      return (
+        <span key={i}>
+          <span className="px-1 font-bold text-black bg-amber-400">{tickers[p] || p}</span>{' '}
+          <span className="font-bold text-neutral-100">{p}</span>
+        </span>
+      );
+    }
+    if (CAT[p]) return <span key={i} className="font-bold" style={{ color: CAT[p].color }}>{p}</span>;
+    return <span key={i}>{p}</span>;
+  });
+}
+
+function LogFeed({ logs, search, tagFilter, tickers }) {
   const ref = useRef(null);
   const stick = useRef(true);
   const q = search.trim().toLowerCase();
@@ -1238,20 +1273,22 @@ function LogFeed({ logs, search, tagFilter }) {
         const el = e.currentTarget;
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
       }}
-      className="flex-1 min-h-0 overflow-y-auto scroll-thin px-3 py-1.5 text-[11px] leading-[18px]"
+      className="flex-1 min-h-0 overflow-y-auto scroll-thin px-3 py-1 text-[11px] leading-[19px]"
     >
       {shown.map((l) => {
         const [head, ...rest] = l.msg.split(' • ');
         return (
-          <div key={l.id} className="flex gap-2 anim-log-in hover:bg-white/[0.02] whitespace-nowrap">
-            <span className="text-neutral-600 shrink-0">{fmtTime(l.ts)}</span>
-            <span className={`shrink-0 w-[66px] ${TAG_STYLE[l.tag]}`}>[{l.tag}]</span>
-            <span className="text-neutral-300 truncate">
-              {head}
+          <div key={l.id} className="flex gap-2 anim-log-in hover:bg-white/[0.03] whitespace-nowrap">
+            <span className="text-neutral-400 shrink-0 font-bold">{fmtTime(l.ts).slice(0, 5)}</span>
+            <span className="shrink-0 w-[54px] text-center text-[9px] font-bold text-black my-[3px] leading-[13px]" style={{ background: TAG_BG[l.tag] }}>
+              {l.tag}
+            </span>
+            <span className="text-neutral-200 truncate">
+              <LogText text={head} tickers={tickers} />
               {rest.map((r, i) => (
                 <span key={i} className="text-neutral-500">
                   {' '}
-                  • <span className="text-amber-200/80">{r}</span>
+                  • <span className="text-neutral-200 font-bold">{r.toUpperCase()}</span>
                 </span>
               ))}
             </span>
@@ -1266,32 +1303,30 @@ function LogFeed({ logs, search, tagFilter }) {
   );
 }
 
-function LogPanel({ logs, search, big, eventRate }) {
+function LogPanel({ logs, search, big, eventRate, tickers }) {
   const [tagFilter, setTagFilter] = useState('ALL');
   return (
-    <section className={`flex flex-col min-h-0 ${big ? 'flex-1' : 'h-[178px] shrink-0 border-t border-[#262626]'} bg-[#050505]/95`}>
-      <PanelHeader icon={Terminal} title="Execution Log">
-        <span className="flex items-center gap-1 text-[9px] text-emerald-400 tracking-[0.18em]">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 anim-blink" style={{ boxShadow: `0 0 5px ${EMERALD}` }} />
-          STREAMING
-        </span>
-        <span className="text-[9px] text-neutral-500 tracking-[0.15em]">
-          {logs.length} EVT • {eventRate.toFixed(1)}/s
-        </span>
-        <span className="w-px h-4 bg-[#262626]" />
+    <section className={`flex flex-col min-h-0 ${big ? 'flex-1' : 'h-[178px] shrink-0'} bg-[#050505]/95`}>
+      <div className="h-6 shrink-0 flex items-center gap-2 px-3 bg-amber-400 text-black" style={{ boxShadow: `0 0 18px ${AMBER}55` }}>
+        <Terminal size={11} />
+        <span className="text-[10px] font-bold tracking-[0.15em]">EXECUTION LOG</span>
+        <span className="w-px h-3 bg-black/30 mx-1" />
         {['ALL', 'SYSTEM', 'AGENT', 'TASK', 'WARN', 'USER'].map((t) => (
           <button
             key={t}
             onClick={() => setTagFilter(t)}
-            className={`text-[9px] tracking-[0.12em] px-1.5 h-5 border cursor-pointer ${
-              tagFilter === t ? 'border-amber-500/70 text-amber-400 bg-amber-500/10' : 'border-transparent text-neutral-600 hover:text-neutral-300'
+            className={`text-[9px] font-bold tracking-[0.1em] px-1.5 h-4 leading-4 cursor-pointer ${
+              tagFilter === t ? 'bg-black text-amber-400' : 'text-black/70 hover:text-black'
             }`}
           >
             {t}
           </button>
         ))}
-      </PanelHeader>
-      <LogFeed logs={logs} search={search} tagFilter={tagFilter} />
+        <span className="ml-auto text-[10px] font-bold tracking-[0.12em]">
+          REPLAY OF THE LAST {Math.min(logs.length, 18)} READS · {eventRate.toFixed(1)} EVT/S
+        </span>
+      </div>
+      <LogFeed logs={logs} search={search} tagFilter={tagFilter} tickers={tickers} />
     </section>
   );
 }
@@ -1340,6 +1375,7 @@ export default function App() {
   const [tasks, setTasks] = useState(makeSeedTasks);
   const [logs, setLogs] = useState(makeSeedLogs);
   const [tab, setTab] = useState('OVERVIEW');
+  const tabHistory = useRef([]);
   const [view, setView] = useState('3D GRAPH');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null);
@@ -1370,7 +1406,7 @@ export default function App() {
     };
     e.spawn = (task, opts = {}) => {
       if (e.pulses.current.length > 420) return;
-      e.pulses.current.push({ task, t: 0, speed: opts.speed ?? rand(0.32, 0.5), size: opts.size ?? rand(0.8, 1.1), amber: !!opts.amber });
+      e.pulses.current.push({ task, fiber: rint(0, 13), t: 0, speed: opts.speed ?? rand(0.32, 0.5), size: opts.size ?? rand(0.8, 1.1), amber: !!opts.amber });
     };
     return e;
   }, []);
@@ -1504,7 +1540,7 @@ export default function App() {
       const title = raw.replace(/#\w+/g, '').replace(/\s+/g, ' ').trim() || raw;
       const id = taskId(nextId.current++);
       const agent = pick(AGENTS);
-      const task = { id, title, cat, code: pick(['8-K', '10-Q', 'RFC', 'SPEC', 'PR', 'OPS']), status: 'QUEUE', progress: 0, agent, born: Date.now() };
+      const task = { id, ticker: makeTicker(title), title, cat, code: pick(['8-K', '10-Q', 'RFC', 'SPEC', 'PR', 'OPS']), status: 'QUEUE', progress: 0, agent, born: Date.now() };
       commit([...tasksRef.current, task]);
       setSearch('');
       addLog('USER', `Task injected: "${title}"`);
@@ -1544,6 +1580,19 @@ export default function App() {
     [commit, addLog],
   );
 
+  const replay = useCallback(() => {
+    const recent = logs.slice(-18);
+    addLog('SYSTEM', `Replay of the last ${recent.length} reads • ${tasksRef.current.length} STREAMS`);
+    engine.burstUntil.current = performance.now() + 1500;
+    recent.forEach((l, i) => {
+      const ids = l.msg.match(/TASK-\d+/g);
+      setTimeout(() => {
+        const targets = ids || [pick(tasksRef.current)?.id];
+        targets.forEach((id) => id && engine.spawn(id, { speed: rand(0.7, 0.95), size: 1.2, amber: true }));
+      }, i * 120);
+    });
+  }, [logs, addLog, engine]);
+
   const reset = useCallback(() => {
     nextId.current = SEED_TASKS.length + 1;
     engine.pulses.current.length = 0;
@@ -1567,12 +1616,22 @@ export default function App() {
   const visibleIds = useMemo(() => (q ? new Set(visibleTasks.map((t) => t.id)) : null), [q, visibleTasks]);
 
   const onTab = (t) => {
+    if (t === tab) return;
+    tabHistory.current.push(tab);
     setTab(t);
     setSelected(null);
   };
+  const onBack = () => {
+    const prev = tabHistory.current.pop();
+    if (prev) {
+      setTab(prev);
+      setSelected(null);
+    }
+  };
+  const tickers = useMemo(() => Object.fromEntries(tasks.map((t) => [t.id, t.ticker])), [tasks]);
   const onView = (v) => {
     setView(v);
-    if (tab !== 'OVERVIEW' && tab !== 'NEURAL MAP') setTab('OVERVIEW');
+    if (tab !== 'OVERVIEW' && tab !== 'NEURAL MAP') onTab('OVERVIEW');
   };
 
   const graphTab = tab === 'OVERVIEW' || tab === 'NEURAL MAP';
@@ -1604,7 +1663,7 @@ export default function App() {
   } else if (tab === 'PIPELINE') {
     center = <Pipeline tasks={visibleTasks} selected={selected} onSelect={setSelected} onToggleHold={toggleHold} onBoost={boost} />;
   } else if (tab === 'LOGS') {
-    center = <LogPanel logs={logs} search={search} big eventRate={eventRate} />;
+    center = <LogPanel logs={logs} search={search} big eventRate={eventRate} tickers={tickers} />;
   } else {
     center = <SettingsPanel settings={settings} setSettings={setSettings} onReset={reset} />;
   }
@@ -1614,6 +1673,10 @@ export default function App() {
       <TopBar
         tab={tab}
         setTab={onTab}
+        onBack={onBack}
+        canBack={tabHistory.current.length > 0}
+        onReplay={replay}
+        taskCount={tasks.length}
         view={view}
         setView={onView}
         search={search}
@@ -1633,9 +1696,9 @@ export default function App() {
           hoverTask={hoverTask}
           setHoverTask={setHoverTask}
         />
-        <main className="flex-1 min-w-0 flex flex-col bg-[#050505]/60">{center}</main>
+        <main className={`flex-1 min-w-0 flex flex-col ${graphTab && view === '3D GRAPH' ? '' : 'border-l border-[#262626] bg-[#050505]/80'}`}>{center}</main>
       </div>
-      {tab === 'OVERVIEW' && <LogPanel logs={logs} search={search} eventRate={eventRate} />}
+      {tab === 'OVERVIEW' && <LogPanel logs={logs} search={search} eventRate={eventRate} tickers={tickers} />}
       <QuickAdd onAdd={addTask} />
     </div>
   );
