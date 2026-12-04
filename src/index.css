@@ -1,0 +1,51 @@
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+@import "@fontsource/jetbrains-mono/latin-700.css";
+@import "tailwindcss";
+
+@theme {
+  --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+html, body, #root { height: 100%; margin: 0; background: #050505; overflow: hidden; }
+body { font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+
+.dot-grid {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: #262626 transparent; }
+.scroll-thin::-webkit-scrollbar { width: 5px; height: 5px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #262626; }
+
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+@keyframes spin-rev { to { transform: rotate(-360deg); } }
+@keyframes blink { 50% { opacity: 0.25; } }
+@keyframes slide-in {
+  0% { opacity: 0; transform: translateX(-14px); background: rgba(245, 158, 11, 0.3); }
+  40% { opacity: 1; transform: none; }
+  100% { background: transparent; }
+}
+@keyframes log-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes scan { from { transform: translateY(-100%); } to { transform: translateY(100vh); } }
+
+.anim-spin { animation: spin-slow 14s linear infinite; }
+.anim-spin-rev { animation: spin-rev 22s linear infinite; }
+.anim-blink { animation: blink 1.2s steps(2, start) infinite; }
+.anim-slide-in { animation: slide-in 1.6s ease-out; }
+.anim-log-in { animation: log-in 0.25s ease-out; }
+
+.hub-glow {
+  box-shadow:
+    0 0 calc(14px + var(--g, 0) * 40px) rgba(245, 158, 11, calc(0.2 + var(--g, 0) * 0.35)),
+    inset 0 0 calc(10px + var(--g, 0) * 24px) rgba(245, 158, 11, 0.14);
+}
+
+.scanline::after {
+  content: "";
+  position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(255,255,255,0.015) 0 1px, transparent 1px 3px);
+}
+
+input[type="range"] { accent-color: #F59E0B; }
